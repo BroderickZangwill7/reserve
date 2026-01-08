@@ -1,0 +1,53 @@
+
+PRINT "Postload on"
+
+FLASH.ReProgram OFF
+
+LOCAL &elf_file
+&elf_file="&TESSY_BINARY_FILE"
+
+; 检查是否已经加载了符号
+IF SYMBOL.EXIST(tslows_sync)
+(
+    PRINT "  ✓ 符号已存在,无需重新加载"
+)
+ELSE
+(
+    PRINT "  ⚠ 符号未找到,重新加载符号表..."
+    
+    ; 重新加载符号信息(不加载代码,只加载调试符号)
+    ; 使用 /NOCODE 选项:只加载符号,不覆盖已经在Flash中的代码
+    IF FILE.EXIST(&elf_file)
+    (
+        Data.LOAD.Elf &elf_file /NOCODE
+        PRINT "  ✓ 符号表重新加载完成: " &elf_file
+    )
+    ELSE
+    (
+        PRINT "  ✗ 错误: ELF文件不存在: " &elf_file
+        PRINT "  提示: 请检查TESSY_BINARY_FILE环境变量"
+    )
+)
+
+; 验证关键符号是否存在
+IF SYMBOL.EXIST(tslows_sync)
+(
+    PRINT "  ✓ 验证成功: tslows_sync 符号已加载"
+)
+ELSE
+(
+    PRINT "  ✗ 警告: tslows_sync 符号仍未找到"
+    PRINT "  可能的原因:"
+    PRINT "    1. 函数被优化掉了(内联或未使用)"
+    PRINT "    2. 函数名不匹配(检查C++名称修饰)"
+    PRINT "    3. ELF文件中没有包含此符号"
+)
+
+;Register.Set PC 0x80028000
+;Register.Set a10 0x70026000
+
+PRINT "Set PC and a10 successful"
+
+Data.List
+
+PRINT "Postload finish"

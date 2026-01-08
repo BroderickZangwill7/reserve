@@ -1,0 +1,10 @@
+PRINT "trace32_start On!"
+
+;r.s pc 0x80060000
+
+;r.s a10 0x70010000
+
+
+;PRINT "setting PC\a10 Complete!"
+
+PRINT "trace32_start Finish!"

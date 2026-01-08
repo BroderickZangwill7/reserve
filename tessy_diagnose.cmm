@@ -1,0 +1,281 @@
+; ========================================================
+; TESSY-TRACE32 通信问题快速诊断脚本
+; 使用方法：在TRACE32命令行执行 DO 此脚本
+; ========================================================
+
+PRINT "========================================================"
+PRINT "TESSY 通信问题快速诊断"
+PRINT "========================================================"
+PRINT ""
+
+; 1. 检查系统连接状态
+PRINT "[1] 检查系统连接..."
+IF SYSTEM.MODE()==0x1F
+(
+    PRINT "  ✓ 系统已连接 (Mode: Up)"
+)
+ELSE IF SYSTEM.MODE()==0x0F
+(
+    PRINT "  ✗ 系统未连接 (Mode: Down)"
+    PRINT "  → 执行 SYStem.Up 连接系统"
+)
+ELSE
+(
+    PRINT "  ⚠ 系统状态异常: " SYSTEM.MODE()
+)
+PRINT ""
+
+; 2. 检查程序是否加载
+PRINT "[2] 检查程序加载状态..."
+IF sYmbol.EXIST(main)||sYmbol.EXIST(_start)||sYmbol.EXIST(tslows_sync)
+(
+    PRINT "  ✓ 程序已加载（符号表可用）"
+)
+ELSE
+(
+    PRINT "  ✗ 程序未加载或符号表缺失"
+    PRINT "  → 执行 Data.LOAD.Elf <your_elf_file>"
+)
+PRINT ""
+
+; 3. 检查关键符号
+PRINT "[3] 检查 TESSY 关键符号..."
+LOCAL &found_count
+&found_count=0
+
+IF SYMBOL.EXIST(tslows_sync)
+(
+    PRINT "  ✓ tslows_sync 存在"
+    PRINT "    地址: " %Hex ADDRESS.OFFSET(tslows_sync)
+    &found_count=&found_count+1
+)
+ELSE
+(
+    PRINT "  ✗ tslows_sync 不存在"
+)
+
+IF SYMBOL.EXIST(tslows_send)
+(
+    PRINT "  ✓ tslows_send 存在"
+    &found_count=&found_count+1
+)
+ELSE
+(
+    PRINT "  ⚠ tslows_send 不存在"
+)
+
+IF SYMBOL.EXIST(tslows_receive)
+(
+    PRINT "  ✓ tslows_receive 存在"
+    &found_count=&found_count+1
+)
+ELSE
+(
+    PRINT "  ⚠ tslows_receive 不存在"
+)
+
+IF &found_count==0
+(
+    PRINT ""
+    PRINT "  ========== 严重问题 =========="
+    PRINT "  没有找到任何 TESSY 通信函数！"
+    PRINT "  可能原因："
+    PRINT "    • TESSY 库没有被链接"
+    PRINT "    • 函数被编译器优化掉"
+    PRINT "    • 使用了错误的ELF文件"
+    PRINT ""
+    PRINT "  建议："
+    PRINT "    1. 检查链接器选项"
+    PRINT "    2. 确保包含 TESSY 库路径"
+    PRINT "    3. 降低编译优化级别（-O0）"
+    PRINT "  =============================="
+)
+PRINT ""
+
+; 4. 检查程序运行状态
+PRINT "[4] 检查程序运行状态..."
+IF RUN()
+(
+    PRINT "  ⚠ 程序正在运行"
+    PRINT "  → 当前无法读取PC位置"
+    PRINT "  → 建议执行 Break 停止程序"
+)
+ELSE
+(
+    PRINT "  ✓ 程序已停止"
+    PRINT "    当前PC: " %Hex Register(PC)
+    
+    ; 尝试识别PC位置
+    IF SYMBOL.EXIST(tslows_sync)
+    (
+        LOCAL &pc_val
+        LOCAL &sync_addr
+        &pc_val=Register(PC)
+        &sync_addr=ADDRESS.OFFSET(tslows_sync)
+        
+        IF &pc_val==&sync_addr
+        (
+            PRINT "    ✓ PC正好在 tslows_sync 位置！"
+        )
+        ELSE
+        (
+            PRINT "    ℹ PC不在 tslows_sync"
+            PRINT "    距离: " &pc_val-&sync_addr " bytes"
+        )
+    )
+)
+PRINT ""
+
+; 5. 检查关键寄存器
+PRINT "[5] 检查关键寄存器..."
+PRINT "  PC  (程序计数器): " %Hex Register(PC)
+PRINT "  A10 (用户栈):     " %Hex Register(A10)
+PRINT "  A8  (全局基址):   " %Hex Register(A8)
+PRINT "  A9  (数据基址):   " %Hex Register(A9)
+PRINT "  PSW (状态字):     " %Hex Register(PSW)
+
+; 检查PC是否在合理范围
+LOCAL &pc_val
+&pc_val=Register(PC)
+IF ((&pc_val&0xF0000000)==0x80000000)||((&pc_val&0xF0000000)==0xA0000000)
+(
+    PRINT "  ✓ PC在合理的代码区域"
+)
+ELSE IF &pc_val==0
+(
+    PRINT "  ✗ PC为0 - 程序未初始化"
+)
+ELSE
+(
+    PRINT "  ⚠ PC在异常区域: " %Hex &pc_val
+)
+
+; 检查栈指针
+LOCAL &a10_val
+&a10_val=Register(A10)
+IF (&a10_val&0xF0000000)==0x70000000
+(
+    PRINT "  ✓ 栈指针在合理的RAM区域"
+)
+ELSE IF &a10_val==0
+(
+    PRINT "  ✗ 栈指针为0 - 需要初始化"
+)
+ELSE
+(
+    PRINT "  ⚠ 栈指针在异常区域: " %Hex &a10_val
+)
+PRINT ""
+
+; 6. 测试是否能到达 tslows_sync
+PRINT "[6] 测试程序流程..."
+IF SYMBOL.EXIST(tslows_sync)
+(
+    PRINT "  尝试在 tslows_sync 设置断点并测试..."
+    
+    ; 删除所有现有断点
+    Break.Delete /ALL
+    
+    ; 设置新断点
+    Break.Set tslows_sync /Onchip
+    PRINT "  ✓ 断点已设置"
+    
+    ; 如果程序正在运行，先停止
+    IF RUN()
+    (
+        Break
+    )
+    
+    ; 保存当前PC
+    LOCAL &original_pc
+    &original_pc=Register(PC)
+    
+    ; 如果PC不是tslows_sync，尝试运行到那里
+    LOCAL &sync_addr
+    &sync_addr=ADDRESS.OFFSET(tslows_sync)
+    
+    IF &original_pc!=&sync_addr
+    (
+        PRINT "  → 尝试运行到 tslows_sync..."
+        Go
+        WAIT 3.s
+        
+        IF RUN()
+        (
+            Break
+            PRINT "  ✗ 3秒后仍未到达 tslows_sync"
+            PRINT "    当前位置: " %Hex Register(PC)
+            PRINT ""
+            PRINT "  这可能意味着："
+            PRINT "    • 程序启动流程中卡住了"
+            PRINT "    • 程序进入了死循环"
+            PRINT "    • tslows_sync 没有被调用"
+        )
+        ELSE
+        (
+            IF Register(PC)==&sync_addr
+            (
+                PRINT "  ✓ 成功到达 tslows_sync！"
+                PRINT "    这表明程序流程正常"
+            )
+            ELSE
+            (
+                PRINT "  ⚠ 程序停止，但不在 tslows_sync"
+                PRINT "    停止位置: " %Hex Register(PC)
+            )
+        )
+    )
+    ELSE
+    (
+        PRINT "  ✓ PC已经在 tslows_sync 位置"
+    )
+    
+    ; 清理断点
+    Break.Delete /ALL
+)
+ELSE
+(
+    PRINT "  ✗ 无法测试 - tslows_sync 符号不存在"
+)
+PRINT ""
+
+; 7. 给出诊断结果和建议
+PRINT "========================================================"
+PRINT "诊断结果和建议"
+PRINT "========================================================"
+
+IF &found_count==0
+(
+    PRINT "【严重】TESSY 通信函数不存在"
+    PRINT "  必须修复："
+    PRINT "  1. 检查链接器配置，确保链接了 TESSY 库"
+    PRINT "  2. 在 Makefile 中添加 TESSY 库路径"
+    PRINT "  3. 确认编译时没有优化掉这些函数"
+    PRINT ""
+)
+ELSE IF SYMBOL.EXIST(tslows_sync)
+(
+    PRINT "【建议】tslows_sync 存在，但程序可能无法到达"
+    PRINT "  尝试以下解决方案："
+    PRINT "  1. 在 Postload 脚本中直接设置 PC 到 tslows_sync"
+    PRINT "     Register.Set PC " %Hex ADDRESS.OFFSET(tslows_sync)
+    PRINT "  2. 检查程序启动流程是否有死循环"
+    PRINT "  3. 确认看门狗已正确禁用"
+    PRINT ""
+)
+
+; 显示快速修复命令
+IF SYMBOL.EXIST(tslows_sync)
+(
+    PRINT "【快速修复】复制以下命令到 trace32_Postload.cmm："
+    PRINT "------------------------------------------------------"
+    PRINT "Register.Set PC " %Hex ADDRESS.OFFSET(tslows_sync)
+    PRINT "Register.Set A10 0x7002A000"
+    PRINT "Register.Set PSW 0x00000980"
+    PRINT "------------------------------------------------------"
+    PRINT ""
+)
+
+PRINT "========================================================"
+PRINT "诊断完成"
+PRINT "========================================================"

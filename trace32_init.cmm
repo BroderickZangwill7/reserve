@@ -1,0 +1,36 @@
+
+PRINT "trace32 init start!"
+;SYStem.Reset
+
+SYStem.CPU TC366DP       ; 设置CPU为 TC366DP
+
+PRINT "1"
+
+system.up                   ; 系统上线
+b.delete                 ; 删除所有旧断点
+
+PRINT "2"
+
+DO ~~/demo/tricore/flash/tc36x.cmm CPU=TC366DP PREPAREONLY
+
+DO D:\SW_ICCS_ARS5\00_CDD_SW_BaseCode\00_CDD_SW_BaseCode\tools\Trace32\TC366\tessy_init.cmm
+
+PRINT "板子初始化完成！"
+
+flash.erase all
+wait 2.s
+flash.erase off
+
+PRINT "3"
+
+FLASH.ReProgram ALL
+
+PRINT "4"
+
+;d.load.elf &TESSY_BINARY_FILE
+
+PRINT "5"
+
+;FLASH.ReProgram OFF
+
+PRINT "trace32 init Complete!"
